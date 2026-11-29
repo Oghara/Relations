@@ -7,6 +7,8 @@ import { perspectiveLabel } from "./graph";
 import { applyGenerationLayout } from "./family-tree";
 import { drawFamilyConnectors, OverlayLabelHooks } from "./family-connectors";
 import { setupNodeBadges } from "./node-badges";
+import { savesPortraitFor, type PortraitCache } from "./portrait-cache";
+import { stripUrlFragment } from "./portrait-paths";
 
 type Stylesheet = cytoscape.StylesheetStyle;
 
@@ -39,6 +41,7 @@ export interface RenderOptions {
 	                            // showNodeLabels setting; a code-block can override it.
 	spacing?: number;           // node spacing multiplier for every layout (0.2–3.0)
 	presetPositions?: Record<string, { x: number; y: number }>;  // locked layout positions
+	portraitCache?: PortraitCache;
 	labelStore?: EdgeLabelStore | null;
 	                            // When provided, edge labels are loaded from and saved to this
 	                            // store. Double-clicking an edge opens an inline editor.
@@ -143,6 +146,65 @@ function measureLabelWidths(
 	}
 
 	return result;
+}
+
+export function setNodePortrait(node: cytoscape.NodeSingular, url: string): void {
+	node.style({ "background-image": url, "background-fit": "cover", "background-clip": "node" });
+}
+
+type PortraitResolution = ReturnType<PortraitCache["resolvePortraitOutcome"]>;
+
+async function renderRemotePortrait(
+	node: cytoscape.NodeSingular, url: string, resolution: PortraitResolution,
+): Promise<void> {
+	const outcome = await resolution.catch(() => ({ status: "fallback" as const }));
+	if (node.cy().destroyed() || node.data("image") !== url) return;
+	// A blocked download only stops saving; the graph still shows the URL, as it does with saving off.
+	if (outcome.status !== "saved") {
+		setNodePortrait(node, url);
+		return;
+	}
+	node.data("image", outcome.resourceUrl);
+	node.removeData("imageIsRemote");
+	setNodePortrait(node, outcome.resourceUrl);
+}
+
+export async function renderNodePortraits(
+	nodes: cytoscape.NodeCollection,
+	{ portraitCache, settings, highlightId }: Pick<RenderOptions, "portraitCache" | "settings" | "highlightId">,
+): Promise<void> {
+	const savesByUrl = new Map<string, PortraitResolution>();
+	const displayOnly: Array<{ node: cytoscape.NodeSingular; url: string }> = [];
+	const renders: Promise<void>[] = [];
+	nodes.forEach((node) => {
+		const url: unknown = node.data("image");
+		if (typeof url !== "string" || !url) return;
+		if (!portraitCache || !settings.saveRemotePortraits || node.data("imageIsRemote") !== true) {
+			setNodePortrait(node, url);
+			return;
+		}
+		setNodePortrait(node, portraitCache.peekSavedResource(url) ?? url);
+		if (!savesPortraitFor(settings, node.id(), highlightId)) {
+			displayOnly.push({ node, url });
+			return;
+		}
+		const resolution = portraitCache.resolvePortraitOutcome(node.id(), url);
+		savesByUrl.set(stripUrlFragment(url), resolution);
+		renders.push(renderRemotePortrait(node, url, resolution));
+	});
+	if (portraitCache) {
+		const displayByUrl = new Map<string, PortraitResolution>();
+		for (const { node, url } of displayOnly) {
+			const key = stripUrlFragment(url);
+			let resolution = savesByUrl.get(key) ?? displayByUrl.get(key);
+			if (!resolution) {
+				resolution = portraitCache.resolvePortraitOutcome(node.id(), url, { save: false });
+				displayByUrl.set(key, resolution);
+			}
+			renders.push(renderRemotePortrait(node, url, resolution));
+		}
+	}
+	await Promise.all(renders);
 }
 
 export function renderGraph(opts: RenderOptions): Core {
@@ -375,19 +437,11 @@ export function renderGraph(opts: RenderOptions): Core {
 	// node moves) it would call the returned function.
 	setupNodeBadges(cy, container, showLabels);
 
-	// Apply per-node image styles after init. We do this here (not in the stylesheet
-	// via `data(image)`) because nodes without a resolvable image must NOT have a
-	// background-image at all — otherwise Cytoscape attempts to parse an empty URL
-	// and throws.
+	// Apply per-node image styles after init (and kick off opt-in remote portrait
+	// caching when enabled). Nodes without a resolvable image must NOT have a
+	// background-image at all — otherwise Cytoscape attempts to parse an empty URL.
+	void renderNodePortraits(cy.nodes(), opts);
 	cy.nodes().forEach((node) => {
-		const img = node.data("image");
-		if (typeof img === "string" && img) {
-			node.style({
-				"background-image": img,
-				"background-fit": "cover",
-				"background-clip": "node",
-			});
-		}
 		// Belt-and-braces: ensure each node is grabbable even if defaults shift.
 		node.grabify();
 	});
@@ -652,6 +706,7 @@ function toCytoscape(
 			hasImage: n.image ? "true" : "false",
 			highlight: highlightId && n.id === highlightId ? "true" : "false",
 		};
+		if (n.imageIsRemote) data.imageIsRemote = true;
 		// ringColor is set ONLY when a rule matched, so the selector
 		// `node[ringColor]` (presence test) correctly distinguishes styled
 		// nodes from default-ring nodes. We don't fall back to an empty

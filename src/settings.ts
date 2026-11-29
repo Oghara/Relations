@@ -1,5 +1,8 @@
 import { App, PluginSettingTab, Setting, ButtonComponent } from "obsidian";
 import type RelationsPlugin from "./main";
+import { DEFAULT_SETTINGS } from "./types";
+import { MAX_PORTRAIT_DIMENSION_PX } from "./portrait-cache";
+import { normalizePortraitFolder } from "./portrait-paths";
 
 export class RelationsSettingTab extends PluginSettingTab {
 	private plugin: RelationsPlugin;
@@ -46,18 +49,6 @@ export class RelationsSettingTab extends PluginSettingTab {
 		// Obsidian displays the plugin name as the panel header automatically,
 		// so we don't add a duplicate "Relations" heading here. The
 		// no-problematic-settings-headings lint rule explicitly flags this.
-
-		new Setting(containerEl)
-			.setName("Portrait property")
-			.setDesc("Frontmatter property name that holds the portrait image. Accepts a vault path, a wikilink like [[portrait.png]], or an external URL.")
-			.addText((t) => t
-				.setPlaceholder("npcimage")
-				.setValue(this.plugin.settings.imageProperty)
-				.onChange(async (v) => {
-					this.plugin.settings.imageProperty = v.trim() || "npcimage";
-					await this.plugin.saveSettings();
-					this.plugin.refreshGraphView();
-				}));
 
 		new Setting(containerEl)
 			.setName("Folder scope")
@@ -154,6 +145,76 @@ export class RelationsSettingTab extends PluginSettingTab {
 					await this.plugin.saveSettings();
 					this.plugin.refreshGraphView();
 				}));
+
+		new Setting(containerEl).setName("Portraits").setHeading();
+
+		new Setting(containerEl)
+			.setName("Portrait property")
+			.setDesc("Frontmatter property name that holds the portrait image. Accepts a vault path, a wikilink like [[portrait.png]], or an external URL.")
+			.addText((t) => t
+				.setPlaceholder("npcimage")
+				.setValue(this.plugin.settings.imageProperty)
+				.onChange(async (v) => {
+					this.plugin.settings.imageProperty = v.trim() || "npcimage";
+					await this.plugin.saveSettings();
+					this.plugin.refreshGraphView();
+				}));
+
+		new Setting(containerEl)
+			.setName("Save remote portraits to vault")
+			.setDesc("Download the focused note's portrait into the vault when it's an http(s) URL, and rewrite that note's portrait property to a local wikilink (saving the original URL in <property>-source). Rewriting frontmatter may reformat the note's YAML.")
+			.addToggle((t) => t
+				.setValue(this.plugin.settings.saveRemotePortraits)
+				.onChange(async (v) => {
+					this.plugin.settings.saveRemotePortraits = v;
+					if (v) this.plugin.portraitCache.clearRetryCache();
+					await this.plugin.saveSettings();
+					this.plugin.refreshGraphView();
+				}));
+
+		new Setting(containerEl)
+			.setName("Save portraits of every note in a graph")
+			.setDesc("Also download and rewrite the portraits of every other note a graph shows, not just the focused one. Other notes otherwise load their remote URL directly (or an already-saved copy).")
+			.addToggle((t) => t
+				.setValue(this.plugin.settings.saveAllGraphPortraits)
+				.onChange(async (v) => {
+					this.plugin.settings.saveAllGraphPortraits = v;
+					await this.plugin.saveSettings();
+					this.plugin.refreshGraphView();
+				}));
+
+		new Setting(containerEl)
+			.setName("Portrait folder")
+			.setDesc("Vault folder where downloaded portraits are saved.")
+			.addText((t) => {
+				t.setPlaceholder("Relations Portraits")
+					.setValue(this.plugin.settings.portraitFolder);
+				t.inputEl.addEventListener("change", () => {
+					const normalized = normalizePortraitFolder(t.getValue());
+					this.plugin.settings.portraitFolder = normalized;
+					t.setValue(normalized);
+					void this.plugin.saveSettings();
+				});
+			});
+
+		new Setting(containerEl)
+			.setName("Max portrait dimension (px)")
+			.setDesc("Downscale raster portraits larger than this width or height before saving (aspect ratio preserved; 0 keeps the original size). Remote SVGs are rasterized to WebP/PNG so no executable SVG markup is saved to the vault. Animated GIFs become a still frame only if they have to be resized.")
+			.addText((t) => {
+				t.setPlaceholder(String(DEFAULT_SETTINGS.portraitMaxDimensionPx))
+					.setValue(String(this.plugin.settings.portraitMaxDimensionPx))
+					.onChange((v) => {
+						const trimmed = v.trim();
+						if (!trimmed) return;
+						const n = Number(trimmed);
+						if (!isFinite(n) || n < 0 || n > MAX_PORTRAIT_DIMENSION_PX || !Number.isInteger(n)) return;
+						this.plugin.settings.portraitMaxDimensionPx = n;
+						void this.plugin.saveSettings();
+					});
+				t.inputEl.addEventListener("change", () => {
+					t.setValue(String(this.plugin.settings.portraitMaxDimensionPx));
+				});
+			});
 
 		new Setting(containerEl).setName("Connection types").setHeading();
 		const help = containerEl.createDiv({ cls: "setting-item-description" });

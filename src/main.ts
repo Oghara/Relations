@@ -13,10 +13,13 @@ import { RelationsView } from "./view";
 import { RelationsSettingTab } from "./settings";
 import { processRelationsBlock } from "./codeblock";
 import { GraphCache } from "./graph-cache";
+import { createVaultEventHandlers, MAX_PORTRAIT_DIMENSION_PX, PortraitCache, validNum } from "./portrait-cache";
+import { normalizePortraitFolder } from "./portrait-paths";
 
 export default class RelationsPlugin extends Plugin implements PositionStore, EdgeLabelStore {
 	settings!: RelationsSettings;
 	graphCache: GraphCache = new GraphCache();
+	portraitCache!: PortraitCache;
 	private lockedLayouts: Record<string, LockedLayout> = {};
 	// Inline edge labels keyed by `edgeLabelKey(source, type, target, symmetric)`.
 	// Persisted in data.json alongside settings. Global across all blocks and views.
@@ -24,6 +27,9 @@ export default class RelationsPlugin extends Plugin implements PositionStore, Ed
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+
+		const debouncedRefresh = debounce(() => this.refreshGraphView(), 400, true);
+		this.portraitCache = new PortraitCache(this.app, () => this.settings);
 
 		this.registerView(
 			VIEW_TYPE_RELATIONS,
@@ -93,24 +99,36 @@ export default class RelationsPlugin extends Plugin implements PositionStore, Ed
 				(source: string, el: HTMLElement, ctx: MarkdownPostProcessorContext) => {
 					// Each embedded graph keeps its own filter in its `hide:` line
 					// (issue #41), so blocks no longer write to global settings.
-					processRelationsBlock(this.app, this.settings, source, el, ctx, this.graphCache, this, this);
+					processRelationsBlock(
+						this.app, this.settings, source, el, ctx,
+						this.graphCache, this, this, this.portraitCache,
+					);
 				},
 			);
 		}
 
-		// File changes invalidate the cached graph and trigger a (debounced) view refresh.
-		// Cache invalidation is immediate so the next render — debounced or not —
-		// picks up the change.
-		const debouncedRefresh = debounce(() => this.refreshGraphView(), 400, true);
-		const onChange = () => {
-			this.graphCache.invalidate();
-			debouncedRefresh();
-		};
-		this.registerEvent(this.app.metadataCache.on("changed", onChange));
-		this.registerEvent(this.app.metadataCache.on("resolved", onChange));
-		this.registerEvent(this.app.vault.on("rename", onChange));
-		this.registerEvent(this.app.vault.on("delete", onChange));
-		this.registerEvent(this.app.vault.on("create", onChange));
+		// File changes invalidate the cached graph and trigger a (debounced) view refresh,
+		// skipping plugin-created portrait files.
+		this.register(() => {
+			debouncedRefresh.cancel();
+			this.portraitCache.dispose();
+		});
+		const events = createVaultEventHandlers({
+			portraitCache: this.portraitCache,
+			onGraphInvalidateAndRefresh: () => {
+				this.graphCache.invalidate();
+				debouncedRefresh();
+			},
+			onPortraitFolderMoved: (newFolder) => {
+				this.settings.portraitFolder = newFolder;
+				void this.saveSettings();
+			},
+		});
+		this.registerEvent(this.app.metadataCache.on("changed", events.onMetadataChanged));
+		this.registerEvent(this.app.metadataCache.on("resolved", events.onMetadataResolved));
+		this.registerEvent(this.app.vault.on("rename", events.onVaultRename));
+		this.registerEvent(this.app.vault.on("delete", events.onVaultDelete));
+		this.registerEvent(this.app.vault.on("create", events.onVaultCreate));
 	}
 
 	onunload(): void { /* views detach automatically */ }
@@ -152,6 +170,11 @@ export default class RelationsPlugin extends Plugin implements PositionStore, Ed
 		if (typeof this.settings.showNodeLabels !== "boolean") {
 			this.settings.showNodeLabels = DEFAULT_SETTINGS.showNodeLabels;
 		}
+		const s = this.settings;
+		if (typeof s.saveRemotePortraits !== "boolean") s.saveRemotePortraits = DEFAULT_SETTINGS.saveRemotePortraits;
+		if (typeof s.saveAllGraphPortraits !== "boolean") s.saveAllGraphPortraits = DEFAULT_SETTINGS.saveAllGraphPortraits;
+		s.portraitFolder = normalizePortraitFolder(typeof s.portraitFolder === "string" ? s.portraitFolder : "");
+		s.portraitMaxDimensionPx = Math.floor(validNum(s.portraitMaxDimensionPx, 0, DEFAULT_SETTINGS.portraitMaxDimensionPx, MAX_PORTRAIT_DIMENSION_PX));
 	}
 
 	async saveSettings(): Promise<void> {

@@ -444,7 +444,7 @@ Rename, recolour, add, or delete freely — they're just defaults.
 
 ## Portraits
 
-The portrait property name is configurable in settings (default: `npcimage`). Accepted forms:
+The portrait property name is configurable under **Portraits** in settings (default: `npcimage`). Accepted forms:
 
 ```yaml
 npcimage: "[[merlin.png]]"                     # vault wikilink (recommended)
@@ -453,6 +453,17 @@ npcimage: "https://example.com/merlin.png"     # external URL
 ```
 
 The plugin uses Obsidian's resource path resolution, so vault images load even if your vault isn't web-served.
+
+### Saving remote portraits to your vault (optional)
+
+By default, external `http(s)` URLs are loaded directly by the graph without downloading anything or modifying your notes.
+
+Turn on **Save remote portraits to vault** under **Portraits** in settings to keep offline copies inside your vault:
+
+- **Download & save** — When a graph is focused on a note (the active note in Active note mode of the Relations view, or the host/centered note of a local, connected, or family code block) whose portrait property is an `http(s)` URL, Relations downloads the image into the configured **Portrait folder** (default: `Relations Portraits`) as `<note name>-<hash>.<ext>`, with a numeric suffix if that path is already taken. Full-graph views (`scope: full` or Full mode in the side panel) have no focused note, and other notes in a graph load their URL directly or show an already-saved copy of the same URL. Turn on **Save portraits of every note in a graph** to save and rewrite all of them. Multiple notes using the same URL share one saved file (matched by URL hash in the portrait folder), and once a note points at its saved file it is never downloaded or rewritten again. Saved portraits stay in your vault as ordinary attachments and are never automatically deleted. If you rename or move the portrait folder (or a folder containing it) inside Obsidian, the **Portrait folder** setting follows it.
+- **Size, safety & resizing** — Relations checks the hostname in the original URL and blocks known local hostnames and private IP literals. Obsidian's `requestUrl` handles DNS and redirects internally, so this check applies only to the original hostname. Responses larger than 10 MB, unreadable images, images with oversized decoded dimensions, and SVGs with `<!ENTITY>` declarations are refused. Raster images larger than **Max portrait dimension (px)** (default: 512 px; set `0` to keep originals) are downscaled with aspect ratio preserved (re-encoded as WebP when supported, otherwise PNG). Remote SVG portraits are rasterized to WebP/PNG. Animated GIFs become a still frame only if they have to be resized. Portrait saves use four download slots. Additional saves wait in a queue.
+- **Frontmatter rewrite** — After saving a portrait, Relations updates the note's portrait property to a wikilink pointing to the saved file. It records the original URL in `<property>-source` (for example, `npcimage-source`) when that field is empty, or when it holds an earlier portrait URL that already has a saved copy (so changing a note's portrait URL updates its source). Any other value, such as a credit line or an artist's link, is preserved. If you edit the portrait URL or switch the configured portrait property during a download, the pending request leaves your frontmatter alone. Obsidian's YAML processor may change the frontmatter formatting, including quoting and spacing.
+- **Fallback** — While a portrait downloads, the graph shows the original URL and switches to the saved copy once it is ready. If a portrait can't be saved, whether a safety check blocked it or the download failed (for example, you're offline or the image is over 10 MB), the graph keeps showing the original URL, just as it does with saving off, and leaves the note unchanged. Timed-out cache requests hold their download slot until Obsidian finishes them, or for at most one minute after they time out.
 
 <details>
 <summary><b>Frontmatter formats accepted</b> for relationship properties (click to expand)</summary>

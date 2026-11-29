@@ -6,6 +6,7 @@ import { renderGraph, synthesizeInformalPartnerships, INFORMAL_PARTNERSHIP_LEGEN
 import { renderFilterPanel } from "./filter-panel";
 import { replaceBlockBody, setHideInBody } from "./block-source";
 import type { GraphCache } from "./graph-cache";
+import type { PortraitCache } from "./portrait-cache";
 
 export type EmbedSize = "mini" | "small" | "large";
 
@@ -64,6 +65,7 @@ class RelationsBlockChild extends MarkdownRenderChild {
 		private cache: GraphCache | null,
 		private store: PositionStore | null,
 		private labelStore: EdgeLabelStore | null = null,
+		private portraitCache?: PortraitCache,
 	) {
 		super(containerEl);
 	}
@@ -350,6 +352,7 @@ class RelationsBlockChild extends MarkdownRenderChild {
 			showLabels: this.options.labels,
 			spacing: this.options.spacing,
 			presetPositions,
+			portraitCache: this.portraitCache,
 			labelStore: this.labelStore,
 			// No room for a label editor in mini embeds, and double-click in a
 			// tiny graph is more likely to be an accident than intent.
@@ -530,9 +533,10 @@ export function processRelationsBlock(
 	cache: GraphCache | null = null,
 	store: PositionStore | null = null,
 	labelStore: EdgeLabelStore | null = null,
+	portraitCache?: PortraitCache,
 ): void {
 	const options = parseOptions(source);
-	const child = new RelationsBlockChild(el, app, settings, options, source, ctx, cache, store, labelStore);
+	const child = new RelationsBlockChild(el, app, settings, options, source, ctx, cache, store, labelStore, portraitCache);
 	ctx.addChild(child);
 }
 

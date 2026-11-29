@@ -703,7 +703,7 @@ function buildNode(
 ): GraphNode | null {
 	const cache = app.metadataCache.getFileCache(file);
 	const tags = cache ? (getAllTags(cache) ?? []) : [];
-	const image = resolveImage(app, file, settings, cache);
+	const resolvedImage = resolveImage(app, file, settings, cache);
 	const fm = cache?.frontmatter;
 	const ringColor = resolveRingColor(settings, fm);
 	const topLeftIcon = resolveFrontmatterString(fm, settings.topLeftIconProperty);
@@ -715,8 +715,9 @@ function buildNode(
 		id: file.path,
 		label: file.basename,
 		tags,
-		image,
+		image: resolvedImage?.url ?? null,
 	};
+	if (resolvedImage?.isRemote) node.imageIsRemote = true;
 	if (ringColor) node.ringColor = ringColor;
 	if (topLeftIcon) node.topLeftIcon = topLeftIcon;
 	if (topRightIcon) node.topRightIcon = topRightIcon;
@@ -789,6 +790,11 @@ export function resolveRingColor(
 	return undefined;
 }
 
+export interface ResolvedImage {
+	url: string;
+	isRemote: boolean;
+}
+
 /**
  * Resolve the portrait image for a node.
  * Accepts:
@@ -796,14 +802,14 @@ export function resolveRingColor(
  *   - "portrait.png"       vault path (relative or absolute)
  *   - "https://..."        external URL
  *   - "data:image/..."     data URL
- * Returns a resource URL Cytoscape can load, or null.
+ * Returns a resource URL Cytoscape can load (plus whether it came from an http(s) URL), or null.
  */
-function resolveImage(
+export function resolveImage(
 	app: App,
 	file: TFile,
 	settings: RelationsSettings,
 	cache: CachedMetadata | null,
-): string | null {
+): ResolvedImage | null {
 	const fm = cache?.frontmatter;
 	if (!fm) return null;
 	const raw: unknown = fm[settings.imageProperty];
@@ -814,8 +820,10 @@ function resolveImage(
 	const v = value.trim();
 	if (!v) return null;
 
-	// External URL or data URL — pass through
-	if (/^(https?:|data:)/i.test(v)) return v;
+	// External URL or raster data:image/ URL — pass through
+	if (/^https?:\/\//i.test(v)) return { url: v, isRemote: true };
+	if (/^data:image\//i.test(v)) return { url: v, isRemote: false };
+	if (/^data:/i.test(v)) return null;
 
 	// Wikilink form: [[file.png]] or [[file.png|alt]]
 	const wikiMatch = v.match(/^\[\[([^\]]+)\]\]$/);
@@ -824,13 +832,13 @@ function resolveImage(
 	// Resolve via Obsidian's link resolver (handles relative paths)
 	const resolved = app.metadataCache.getFirstLinkpathDest(linkPath, file.path);
 	if (resolved instanceof TFile) {
-		return app.vault.getResourcePath(resolved);
+		return { url: app.vault.getResourcePath(resolved), isRemote: false };
 	}
 
 	// Fallback: try as a literal vault path
 	const direct = app.vault.getAbstractFileByPath(normalizePath(linkPath));
 	if (direct instanceof TFile) {
-		return app.vault.getResourcePath(direct);
+		return { url: app.vault.getResourcePath(direct), isRemote: false };
 	}
 
 	return null;

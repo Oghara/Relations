@@ -230,6 +230,7 @@ export class RelationsView extends ItemView {
 			graph,
 			highlightId,
 			useTreeLayout: useTree,
+			portraitCache: this.plugin.portraitCache,
 			labelStore: this.plugin,
 			editableLabels: true,
 		});

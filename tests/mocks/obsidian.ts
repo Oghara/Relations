@@ -1,7 +1,14 @@
 export class App {}
-export class TFile {
+export class TAbstractFile {
 	path = "";
+	name = "";
+}
+export class TFile extends TAbstractFile {
 	basename = "";
+	extension = "";
+}
+export class TFolder extends TAbstractFile {
+	children: TAbstractFile[] = [];
 }
 export class Menu {
 	addItem() { return this; }
@@ -9,7 +16,19 @@ export class Menu {
 }
 export class CachedMetadata {}
 export function getAllTags(cache?: { tags?: { tag: string }[] }): string[] { return cache?.tags?.map((t) => t.tag) ?? []; }
-export function normalizePath(p: string): string { return p; }
+export function normalizePath(p: string): string {
+	const cleaned = p.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");
+	return cleaned || "/";
+}
+export async function requestUrl(_request: unknown): Promise<{
+	status: number;
+	headers: Record<string, string>;
+	arrayBuffer: ArrayBuffer;
+	text: string;
+	json: unknown;
+}> {
+	throw new Error("requestUrl must be mocked in tests");
+}
 
 // Stubs so modules importing these (e.g. codeblock.ts) link in the test runtime.
 export class MarkdownRenderChild { constructor(_el?: unknown) {} onunload(): void {} }

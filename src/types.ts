@@ -45,6 +45,12 @@ export interface RelationsSettings {
 	// Property name on NPC notes that holds the portrait image (path or URL)
 	imageProperty: string;
 
+	// Remote portrait saving
+	saveRemotePortraits: boolean;
+	saveAllGraphPortraits: boolean;   // false: only the focused note's portrait is saved
+	portraitFolder: string;
+	portraitMaxDimensionPx: number;
+
 	// Folder & tag scoping
 	folderScopes: string[];
 	requiredTags: string[];
@@ -128,6 +134,10 @@ export const DEFAULT_SETTINGS: RelationsSettings = {
 		{ name: "parent", color: "#b45309", symmetric: false, pair: false, treeLayout: true,  lineStyle: "solid",  genealogy: true  },
 	],
 	imageProperty: "npcimage",
+	saveRemotePortraits: false,
+	saveAllGraphPortraits: false,
+	portraitFolder: "Relations Portraits",
+	portraitMaxDimensionPx: 512,
 	folderScopes: [],
 	requiredTags: [],
 	showLegend: true,
@@ -152,6 +162,8 @@ export interface GraphNode {
 	label: string;         // basename
 	tags: string[];
 	image: string | null;  // resolved resource URL or null
+	// True when the raw frontmatter value is an http(s) URL.
+	imageIsRemote?: boolean;
 	// Optional outer-ring color for the node. Driven by frontmatter via the
 	// settings.ringColorProperty + settings.ringColorRules mapping. Undefined
 	// means "no ring color rule applied" — the node uses the default border

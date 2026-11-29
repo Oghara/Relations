@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { resolveRingColor } from "../src/graph";
-import type { RelationsSettings, RingColorRule } from "../src/types";
+import { DEFAULT_SETTINGS, type RelationsSettings, type RingColorRule } from "../src/types";
 
 /**
  * Tests for the ring-color resolver — a pure helper that maps a note's
@@ -25,24 +25,10 @@ function makeSettings(
 	// Minimal RelationsSettings — only the ring-color fields matter to the
 	// resolver, but we still need a shape TypeScript accepts.
 	return {
+		...DEFAULT_SETTINGS,
 		relationshipTypes: [],
-		imageProperty: "npcimage",
-		folderScopes: [],
-		requiredTags: [],
-		showLegend: true,
-		layout: "fcose",
-		disabledTypes: [],
-		showNodeLabels: true,
-		showMissingNotes: true,
-		localGraphDepth: 2,
-		animateLayout: true,
 		ringColorProperty: property,
 		ringColorRules: rules,
-		topLeftIconProperty: "",
-		topRightIconProperty: "",
-		bottomLeftIconProperty: "",
-		bottomRightIconProperty: "",
-		subtextProperty: "",
 	};
 }
 
